@@ -152,7 +152,7 @@ export function GameHud({
       ? "Approach the microscope"
       : "Choose your procedure"
     : examining
-      ? titles[3]
+      ? titles.at(-1)!
       : needsBipolar && !opening
         ? "Seal the bleeder"
         : view.heldTool && required && view.heldTool !== required
@@ -165,7 +165,7 @@ export function GameHud({
       ? "Walk to the patient’s head. Press E to enter surgery."
       : "Walk to the lit case workstation. Click its screen or press E to choose a surgery."
     : examining
-      ? details[3]
+      ? details.at(-1)!
       : view.heldTool && required && view.heldTool !== required
         ? `Press ${key(required)} and the scrub nurse hands you the ${TOOLS[required].name.toLowerCase()}.`
         : needsBipolar && !opening
@@ -194,6 +194,10 @@ export function GameHud({
   ];
   const stepNo = Math.max(0, steps.findIndex((s) => s.active)) + 1;
   const stepLabel = steps.find((s) => s.active)?.label ?? steps[steps.length - 1].label;
+  const recovery = view.events.slice(-6).reverse().find(e =>
+    view.elapsed - e.time < 3 && (e.type === "resolved" ||
+    (e.type === "source" && e.detail.endsWith("controlled")) ||
+    (e.type === "clip" && e.detail.startsWith("Clip placed across"))));
   const tensionPct = an && an.phase !== "clipped" ? an.tension : 0;
   return (
     <>
@@ -217,6 +221,7 @@ export function GameHud({
               <b style={{ width: `${Math.round(tensionPct * 100)}%` }} />
             </i>
           )}
+          {recovery && !needsBipolar && !ruptured && <div className="recovered" key={recovery.time}>✓ {recovery.detail}</div>}
           <p key={`d-${title}`} className="obj-detail">{detail}</p>
         </section>
       )}

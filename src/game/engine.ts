@@ -925,6 +925,7 @@ export class Engine {
   }
   setCase(id: CaseId) {
     const old = this.state;
+    this.lensBlood = this.jolt = 0;
     this.state = createState(id, old.guided, old.entry + 1, old.difficulty);
     this.prepareAccess();
     this.scope = false;
@@ -1648,7 +1649,7 @@ export class Engine {
         }
         this.aneurysm?.update(this.state, now / 1000);
         this.tumor?.update(this.state, now / 1000);
-        this.wounds?.update(this.state, now / 1000);
+        this.wounds?.update(this.state, this.tip);
         this.field?.update(
           this.state,
           this.tip,
@@ -1699,8 +1700,8 @@ export class Engine {
           g.uCrisis.value += (Math.max(0, crisis) - g.uCrisis.value) * 0.05;
           g.uTime.value = now / 1000;
           if (this.state.action && (this.state.tool === "suction" || this.state.tool === "irrigation"))
-            this.lensBlood = Math.max(0, this.lensBlood - 0.02);
-          else this.lensBlood = Math.max(0, this.lensBlood - 0.0015);
+            this.lensBlood = Math.max(0, this.lensBlood - delta * 1.2);
+          else this.lensBlood = Math.max(0, this.lensBlood - delta * 0.09);
           g.uBlood.value = this.lensBlood;
           g.uAberration.value = 0.0012 + g.uCrisis.value * 0.0035 + (this.jolt > 0 ? 0.006 * this.jolt : 0);
           this.jolt = Math.max(0, this.jolt - 0.06);

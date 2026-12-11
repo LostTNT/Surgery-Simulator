@@ -2624,3 +2624,4 @@ h1, h2 { font-family: var(--display); font-weight: 600; letter-spacing: -0.01em;
   .belt .slot {width:min(88px,23vw)}
   .stages {margin:4px 0}
 }
+.recovered {animation:obj-in .3s both;color:var(--clinical);font:500 13px/1.4 Inter;margin-block:6px}
