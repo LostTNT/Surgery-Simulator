@@ -8,6 +8,12 @@
 
 > Suture is a game. Its patients are fictional and its procedures are simplified. It is **not** medical training, medical advice or a clinical simulator.
 
+## Code Red
+
+Choose **Code Red** on the title screen for a one-minute arcade round. This mode runs without WebGL and skips the 3D download. Hold red targets with Seal and release when the ring turns green. Aim for the middle of the green interval to earn extra points and recover stability. Use Suction on blue targets until the pool clears, then switch back to Seal. Press 1 or 2 to switch, or tap the tool buttons. Escape pauses the round.
+
+Survive three waves while keeping stability above zero. A wrong tool, early release or overheated seal breaks your combo. The multiplier caps at 5×. Your personal best is stored in this browser.
+
 ## Night shift
 
 Choose **Begin shift** to open the case list at the first uncleared patient, or **Instrument lab** for a guided practice run. Follow the moving ring to find unfinished sections of the cut. After a successful case, the debrief offers the next uncleared patient. Best scores and the six completion marks are saved in this browser.
@@ -51,7 +57,9 @@ If the browser cannot capture the mouse (touch, some embeds), the view stays at 
 
 ## Graphics settings
 
-Settings has four presets. **Low** and **Balanced** draw straight to the screen (Balanced adds the lamp shadow). **High** adds ambient occlusion, bloom, chromatic aberration and the mood colour grade. **Ultra** adds a real microscope depth of field, 4096 shadow maps and full pixel density: use it on a machine with a dedicated GPU. If the frame rate drops, the game steps down one preset by itself. A real operating-room HDRI lights the reflections on wet tissue and steel.
+**Auto**, the default, starts with direct rendering and reduces the pixel budget after sustained slow frames. **Low** uses a fixed lower pixel budget. Both omit dynamic shadows and the detailed operating field in the room preview. **Balanced** adds lamp shadows. **High** adds ambient occlusion, bloom, chromatic aberration and colour grading. **Ultra** adds microscope depth of field and 4096 shadow maps. Manual choices stay fixed and are saved on this device.
+
+The 3D engine loads when you first enter the simulation or its settings. The scan in Case 06 runs the game rules without rendering the hidden operating room. On Resident with guides enabled, the burr follows the marked line more closely and cuts faster.
 
 ## Run it locally
 
@@ -62,7 +70,7 @@ npm test          # unit tests for the game rules
 npm run build
 ```
 
-Requires Node 22+ and a WebGL 2 browser. There is no backend and no API key.
+Requires Node 22+. The 3D simulation requires a WebGL 2 browser. There is no backend and no API key.
 
 ## How it is built
 

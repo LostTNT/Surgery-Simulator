@@ -1,0 +1,70 @@
+.night .rush-link {color:#ff9691;justify-content:flex-start}
+.rush-link strong {font-weight:500}
+.rush-link small {font:500 10px var(--mono);text-transform:uppercase;letter-spacing:.06em;background:#721a2099;padding:4px 6px;border-radius:3px}
+.rush-link svg {margin-left:auto}
+.rush {position:absolute;inset:0;z-index:30;background:radial-gradient(ellipse,#142d34,#02090f 82%);display:grid;grid-template-rows:64px 1fr 86px;isolation:isolate;--pulse:#74ffcb;user-select:none;font:500 15px Inter,sans-serif}
+.rush.critical {--pulse:#ff6865;box-shadow:inset 0 0 90px #a9001599}
+.rush header,.rush nav,.rush header div,.rush nav button,.rush header button {display:flex;align-items:center;justify-content:center;gap:14px}
+.rush header {padding:0 4%;justify-content:space-between;border-bottom:1px solid #b0ccef23}
+.rush header b {position:absolute;left:50%;transform:translateX(-50%);font:600 21px var(--display);letter-spacing:.14em}
+.rush header em,.rush .urgent {color:#ff6d68;font-style:normal}
+.rush header button {height:40px;padding:0 8px}
+.rush-board {display:flex;align-items:center;justify-content:center;gap:4vw}
+.rush-field {position:relative;width:min(58vw,100dvh - 164px);aspect-ratio:1;isolation:isolate;touch-action:none}
+.rush-tissue {position:absolute;inset:0;background:url('/field.webp') center/cover;border-radius:50%;box-shadow:inset 0 0 42px 14px #030c14,0 0 0 1px #9cabba3b,0 0 0 8px #081118}
+.rush-board aside {width:15vw;max-width:180px;display:grid;gap:10px;justify-items:start}
+.rush-board aside:first-child {color:var(--pulse)}
+.rush small {color:#b4ccd4;font:500 12px var(--mono);letter-spacing:.12em}
+.rush-board strong {font:500 clamp(32px,4vw,72px)/1 var(--mono);margin-bottom:8px}
+.rush-board i {width:100%;height:6px;background:#34454c}
+.rush-board i b {display:block;height:100%;background:currentColor}
+.rush-board canvas {max-width:100%;margin:16px 0}
+.rush .seal {--tool:#ff6763}
+.rush .suction {--tool:#65ccff}
+.rush nav button {font:600 18px var(--display);text-transform:uppercase;letter-spacing:.09em;width:min(190px,44vw);height:52px;border:1px solid #abc1cb66;border-radius:5px;color:var(--tool)}
+.rush nav button[aria-pressed=true] {color:#061218;background:var(--tool);border-color:transparent}
+.rush nav kbd {font:500 14px var(--mono);border:1px solid currentColor;padding:2px 6px;border-radius:4px;color:inherit;background:transparent}
+.rush-target {position:absolute;translate:-50% -50%;width:clamp(56px,12%,106px);padding:0;aspect-ratio:1;display:grid;place-items:center;border-radius:50%;touch-action:none;-webkit-touch-callout:none;isolation:isolate}
+.rush-target:before,.rush-target:after {content:"";position:absolute;inset:0;pointer-events:none;border-radius:50%;z-index:-1}
+.rush-target:before {background:radial-gradient(ellipse at 25% 18%,#ffffff91,transparent 8%),radial-gradient(ellipse at 60% 80%,#e1111a,#700614 56%,#46040cdf);border-radius:36% 62% 57% 49%;box-shadow:4px 8px 14px #45000d88,-28px 13px 0 -23px #750315,18px -30px 0 -22px #7c0014;transform:scale(var(--pool));animation:rush-beat .78s infinite}
+@keyframes rush-beat {20%{transform:scale(calc(var(--pool)*1.09))}}
+.rush-target:after {background:var(--tool);box-shadow:0 0 0 2px #150708,0 0 0 4px white}
+.rush-target.held:after {background:conic-gradient(white var(--fill),#09111b var(--fill));box-shadow:0 0 0 3px var(--tool)}
+.rush-target.seal.held:after {background:conic-gradient(white var(--fill),transparent var(--fill)),conic-gradient(#101b23 43%,#29e893 43% 60%,#ffe66b 60% 79%,#29e893 79%)}
+.rush-target span {pointer-events:none;background:#160d15;color:var(--tool);font:500 clamp(18px,2vw,32px) var(--mono);width:78%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center}
+.rush-target span.release {background:#52f3ae;color:#052917}
+.rush-cue {position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:max-content;max-width:100%;padding:10px 18px;background:#020a11f2;text-align:center;border-radius:5px;pointer-events:none;border:1px solid #a0bec571}
+.rush-cue.go {background:#59ffb3;color:#021b14;font-weight:bold}
+.rush-dialog {position:absolute;top:calc(50% + 22px);left:50%;transform:translate(-50%,-50%);width:min(430px,92vw);max-height:calc(100dvh - 85px);overflow:auto;background:#04121bf7;border:1px solid #adcdde42;box-shadow:0 16px 120px 36px #0009;padding:clamp(20px,4vw,40px);border-radius:8px}
+.rush-dialog h1 {font:600 54px var(--display);margin-bottom:10px}
+.rush-dialog small:first-child {color:#ff8478}
+.rush-dialog b {color:#ff9893;margin-right:5px}
+.rush-dialog p:nth-of-type(3) b {color:#74ceff}
+.rush-dialog p {font:400 15px/1.46 Inter;color:#cfdee5;margin:12px 0}
+.rush-dialog button {display:flex;align-items:center;justify-content:space-between;width:100%;background:#76f7df;color:#030d14;padding:15px 19px;margin:22px 0 16px;border-radius:4px}
+.rush-dialog button:hover {background:#bafff1}
+@media(max-width:760px) and (orientation:portrait) {
+  .rush {grid-template-rows:54px 1fr 82px}
+  .rush header,.rush header div {gap:0;font-size:13px;padding:0 2%}
+  .rush header b {font-size:16px}
+  .rush-board {display:grid;grid-template-columns:1fr 1fr;gap:16px 0;align-content:center}
+  .rush-board aside {width:auto;padding:0 5vw;max-width:none;gap:4px}
+  .rush-board aside:last-child {grid-row:1;grid-column:2;grid-template-columns:1fr 1fr;column-gap:10px}
+  .rush-board aside:last-child small:nth-child(3) {grid-column:2;grid-row:1}
+  .rush-board aside:last-child small:last-child {grid-column:1/-1}
+  .rush-board strong {font-size:23px;margin:0}
+  .rush-board small {font-size:10px;letter-spacing:.04em;white-space:nowrap}
+  .rush-board canvas {display:none}
+  .rush-field {grid-column:1/-1;width:min(96vw,100dvh - 248px);justify-self:center}
+  .rush-cue {font-size:13px;bottom:-5%}
+}
+@media(max-height:540px) and (orientation:landscape) {
+  .rush {grid-template-rows:40px 1fr 46px}
+  .rush-field {width:calc(100dvh - 104px)}
+  .rush nav button {height:38px;font-size:14px}
+  .rush-board canvas {display:none}
+  .rush-board strong {font-size:25px}
+  .rush small,.rush-cue {font-size:10px}
+  .rush-target {width:42px}
+  .rush-cue {padding:4px}
+}

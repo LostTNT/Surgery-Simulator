@@ -19,6 +19,7 @@ import { gradeShader, makeSplat } from "./grade";
 import { Skull } from "./skull";
 import { loadPatientHead, placeHead, HEAD_POSE, type PatientHead } from "./patient";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { CUT_RX, CUT_RY } from "./bone-cut";
 import { BoneWindow, buildBurr } from "./access";
 import { SoftTissue } from "./soft-tissue";
 import { InstrumentTray, TRAY_TOOLS, CLIP_TRAY_TOOLS, TUMOR_TRAY_TOOLS } from "./tool-tray";
@@ -55,6 +56,7 @@ export interface Snapshot extends GameState {
   loaded: boolean;
   error: string;
   fps: number;
+  autoQuality: boolean;
   location: "room" | "surgery";
   roomPrompt: string;
   heldTool: Tool | null;
@@ -237,22 +239,24 @@ export class Engine {
   trayPan = 0;
   tray: InstrumentTray | null = null;
   autoQuality = true;
+  private pixelBudget = 920000;
+  private roomPreview?: THREE.Scene;
   slowFrames = 0;
   constructor(host: HTMLElement, onChange: (s: Snapshot) => void) {
     this.state.tool = "drill";
     this.host = host;
     this.onChange = onChange;
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       alpha: false,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
+    this.renderer.setPixelRatio(1);
     this.renderer.setClearColor(0x081414);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.setAttribute(
       "aria-label",
@@ -307,7 +311,11 @@ export class Engine {
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     this.bindInput();
-    this.resize();
+    let preset: string | null = null;
+    try { preset = localStorage.getItem("suture.graphics"); } catch { /* Session only. */ }
+    if (preset === "low" || preset === "balanced" || preset === "high" || preset === "ultra")
+      this.setQuality(preset);
+    else this.setQuality("low", true);
     void this.load();
     this.frameId = requestAnimationFrame(this.frame);
   }
@@ -344,7 +352,7 @@ export class Engine {
   snapshot(): Snapshot {
     let roomWaypoint: Snapshot["roomWaypoint"] = null;
     let workstationTarget: Snapshot["workstationTarget"] = null;
-    if (this.room) {
+    if (this.room && this.location === "room") {
       const p = (
         this.heldTool ? this.room.scopePosition : this.room.workstationPosition
       ).clone();
@@ -378,13 +386,14 @@ export class Engine {
       loaded: this.loaded,
       error: this.error,
       fps: this.fps,
+      autoQuality: this.autoQuality,
       location: this.location,
       roomPrompt: this.room?.prompt ?? "",
       heldTool: this.heldTool,
       nearTray: this.room?.nearTray ?? false,
       depthAssist: this.depthAssist,
       depthOffset: this.depthOffset,
-      targets: this.state.pockets.map((p) => ({
+      targets: this.location !== "surgery" || this.accessPhase !== "surgery" ? [] : this.state.pockets.map((p) => ({
         ...this.project(p.x, p.y, this.surface(p.x, p.y) + 0.07),
         remaining: p.remaining,
       })),
@@ -397,7 +406,7 @@ export class Engine {
         : null,
       accessPhase: this.accessPhase,
       cutProgress: this.bone?.cut.progress ?? 0,
-      cutGuide:
+      cutGuide: this.location !== "surgery" || this.accessPhase !== "bone" || !this.state.guided ? [] :
         this.bone?.cut.path.map((p) => ({
           ...this.project(p.x, p.y, this.bone!.height(p.x, p.y)),
           done: this.bone!.cut.at(p.x, p.y) > 0.82,
@@ -601,6 +610,8 @@ export class Engine {
           o.visible = false;
       });
       preview.applyMatrix4(station);
+      this.roomPreview = preview;
+      preview.visible = this.state.quality !== "low";
       this.room.scene.add(preview);
       this.scene.add(backdrop);
       this.room.camera.aspect = this.camera.aspect;
@@ -671,8 +682,18 @@ export class Engine {
   resize() {
     const w = this.host.clientWidth,
       h = this.host.clientHeight;
-    this.renderer.setSize(w, h);
-    this.composer.setSize(w, h);
+    if (!w || !h) return;
+    const quality = this.state.quality;
+    const cap = { low: 0.75, balanced: 1, high: 1.5, ultra: 2 }[quality];
+    const ratio = Math.min(window.devicePixelRatio || 1, cap,
+      quality === "low" ? Math.sqrt(this.pixelBudget / (w*h)) : Infinity);
+    this.renderer.setDrawingBufferSize(w, h, ratio);
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    if (quality === "high" || quality === "ultra") {
+      this.composer.setPixelRatio(ratio);
+      this.composer.setSize(w,h);
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.updateCamera();
@@ -701,6 +722,8 @@ export class Engine {
   start() {
     if (!this.loaded) return;
     this.state.status = "running";
+    this.fpsAt = performance.now();
+    this.frameCount = this.slowFrames = 0;
     this.freezeInput();
     this.last = performance.now();
     this.accumulator = 0;
@@ -815,6 +838,15 @@ export class Engine {
         else hi = mid;
       }
       this.ray.ray.at(hi, p);
+      // Gentle aim assistance close to the marked line in training.
+      if (this.state.guided && this.state.difficulty === "resident") {
+        const radius = Math.hypot(p.x / CUT_RX, p.y / CUT_RY);
+        if (Math.abs(radius - 1) < 0.1) {
+          const scale = 1 + (1 / radius - 1) * (1 - Math.abs(radius - 1) * 10);
+          p.x *= scale;
+          p.y *= scale;
+        }
+      }
       this.target.x = THREE.MathUtils.clamp(p.x, -1.75, 1.75);
       this.target.y = THREE.MathUtils.clamp(p.y, -1.5, 1.5);
       return;
@@ -845,7 +877,7 @@ export class Engine {
     if (this.state.status !== "paused") return;
     this.start();
     // The Resume click is a user gesture, so the mouse can be captured again straight away.
-    if (this.location === "surgery" && this.canLock) this.lockPointer();
+    if (this.location === "surgery" && !this.state.drain && this.canLock) this.lockPointer();
   }
   toggleTray() {
     // The scrub nurse hands you instruments now; there is no tray trip in surgery.
@@ -906,6 +938,11 @@ export class Engine {
   /** Open or reset the bone window for the current case and lay out its tray. */
   prepareAccess() {
     const procedure = CASES[this.state.caseId];
+    if (this.state.drain) {
+      this.accessPhase = "surgery";
+      initializeProcedure(this.state);
+      return;
+    }
     this.bone?.reset();
     if (procedure.preOpened && this.bone) {
       this.bone.openInstant();
@@ -926,6 +963,8 @@ export class Engine {
   setCase(id: CaseId) {
     const old = this.state;
     this.lensBlood = this.jolt = 0;
+    this.swap = null;
+    this.pendingPress = this.mouseDown = false;
     this.state = createState(id, old.guided, old.entry + 1, old.difficulty);
     this.prepareAccess();
     this.scope = false;
@@ -984,6 +1023,7 @@ export class Engine {
   toggleSound() {
     this.state.sound = !this.state.sound;
     this.audio.setEnabled(this.state.sound);
+    this.dirty = true;
     this.emit();
   }
   setGuided(value: boolean) {
@@ -1034,10 +1074,9 @@ export class Engine {
   setQuality(value: Quality, automatic = false) {
     this.autoQuality = automatic;
     this.state.quality = value;
-    const dpr = window.devicePixelRatio || 1,
-      ratio = { low: 0.75, balanced: 1, high: 1.5, ultra: 2 }[value];
-    this.renderer.setPixelRatio(Math.min(dpr, ratio));
-    this.composer.setPixelRatio(Math.min(dpr, ratio));
+    try { localStorage.setItem("suture.graphics", automatic ? "auto" : value); } catch { /* Session only. */ }
+    this.pixelBudget = automatic ? 920000 : 460000;
+    if (this.roomPreview) this.roomPreview.visible = value !== "low";
     this.renderer.shadowMap.enabled = value !== "low";
     if (this.lamp) {
       const size = value === "ultra" ? 4096 : value === "high" ? 2048 : 1024;
@@ -1328,14 +1367,16 @@ export class Engine {
       injuryPoint: THREE.Vector3 | null = null;
     const movement = this.tip.distanceTo(this.previous),
       steps = Math.max(1, Math.min(20, Math.ceil(movement / 0.025)));
-    for (let i = 0; i <= steps; i++) {
-      const p = new THREE.Vector3().lerpVectors(
+    if (!this.depthAssist) {
+      for (let i = 0; i <= steps; i++) {
+        const p = new THREE.Vector3().lerpVectors(
           this.previous,
           this.tip,
           i / steps,
         ),
         height = this.surface(p.x, p.y);
-      clearance = Math.min(clearance, p.z - height);
+        clearance = Math.min(clearance, p.z - height);
+      }
     }
     const model = this.tools[this.state.tool],
       tree = this.brain?.geometry.boundsTree;
@@ -1405,6 +1446,220 @@ export class Engine {
         : Infinity,
     };
   }
+  private renderWorld(now: number, delta: number, frameDelta: number) {
+    if (this.location === "surgery" && this.state.status === "running") {
+      this.bone?.update(delta);
+      if (
+        this.accessPhase === "lifting" &&
+        (this.bone?.liftTime ?? 0) > 1.3
+      ) {
+        this.accessPhase = "surgery";
+        initializeProcedure(this.state);
+        if (this.state.bleedPosition) {
+          const [x, y] = this.state.bleedPosition;
+          this.state.bleedPosition[2] = this.surface(x, y) + 0.03;
+        }
+        this.stageSnapshots.set(0, structuredClone(this.state));
+        this.depthOffset = 0;
+        this.trayView = false;
+        // Bone work is over: the burr goes back and the nurse hands you the next instrument.
+        if (this.heldTool === "drill" || !this.belt.includes(this.heldTool as Tool)) this.equipDefault();
+        this.freezeInput();
+      }
+    }
+    const last = this.state.events[this.state.events.length - 1];
+    if (last && (last.type === "injury" || last.type === "rupture")) {
+      const id = `${last.time}|${last.detail}`;
+      if (id !== this.lastHurt) {
+        this.lastHurt = id;
+        this.jolt = 1;
+        if (last.type === "rupture" || this.state.bleeding > 0.3) this.lensBlood = 1;
+      }
+    }
+    let swapOffset = 0;
+    if (this.swap && this.state.status === "running") {
+      const s = this.swap;
+      s.t += delta * (this.state.guided ? 1.6 : 1);
+      const ease = (x: number) => x * x * (3 - 2 * x);
+      if (s.t < 0.18) swapOffset = ease(Math.min(1, s.t / 0.18));
+      else {
+        if (!s.done) {
+          s.done = true;
+          chooseTool(this.state, s.to);
+          this.heldTool = s.to;
+          this.tray?.update(s.to);
+          this.depthOffset = 0;
+          this.state.nurse = { id: (this.state.nurse?.id ?? 0) + 1, text: `${TOOLS[s.to].name}.` };
+          logEvent(this.state, "pickup", `Handed ${s.to}`);
+        }
+        swapOffset = 1 - ease(Math.min(1, (s.t - 0.18) / 0.27));
+        if (s.t >= 0.45) {
+          this.swap = null;
+          if (this.pendingPress && this.heldTool && this.state.status === "running") {
+            this.pendingPress = false;
+            this.state.action = true;
+            if (this.locked) this.aimCentre();
+            else this.aimAt(this.lastClient.x, this.lastClient.y);
+          }
+        }
+      }
+      this.dirty = true;
+    }
+    for (const [name, model] of Object.entries(this.tools))
+      if (model) {
+        model.visible =
+          this.location === "surgery" &&
+          name === this.heldTool &&
+          !this.state.inspectionActive;
+        if (name === this.heldTool && !this.trayView) {
+          // The instrument runs from the tip back toward your own gloved hand,
+          // low and to the right of your view, like a real first-person hold.
+          const orient = model.getObjectByName("shaft") ?? model;
+          const axis = (orient.userData.axis as THREE.Vector3 | undefined) ?? new THREE.Vector3(1, 0, 0);
+          const f = this.forward(),
+            right = new THREE.Vector3(f.y, -f.x, 0).normalize(),
+            hand = this.fp.pos
+              .clone()
+              .addScaledVector(f, 2.5)
+              .addScaledVector(right, 2.6)
+              .addScaledVector(new THREE.Vector3(0, 0, 1), -3.2);
+          const dir = hand.sub(this.tip).normalize();
+          orient.quaternion.setFromUnitVectors(axis.clone().normalize(), dir);
+        }
+        if (this.trayView) model.position.set(0.7, -2.5, 1.6);
+        else model.position.copy(this.tip).add(new THREE.Vector3(0.6 * swapOffset, -1.0 * swapOffset, 0.1 * swapOffset));
+        // The glove stains as the patient loses blood.
+        gloveLatex.color.lerpColors(CLEAN_GLOVE, BLOODY_GLOVE, Math.min(1, this.state.bloodLoss / 420));
+        const bloodTip = (model.getObjectByName("shaft") ?? model).getObjectByName("bloodTip");
+        if (bloodTip) {
+          const amount = Math.min(1, this.state.bloodLoss / 160 + this.state.bleeding * 0.4);
+          bloodTip.visible = amount > 0.12 && name !== "irrigation";
+          bloodTip.scale.set(1, 0.6 + amount * 0.9, 0.6 + amount * 0.9);
+        }
+        if (name === "clip") {
+          const jaws = model.getObjectByName("jaws");
+          if (jaws) {
+            jaws.rotation.z = this.state.clipAngle;
+            const close = this.state.aneurysm?.clipProgress ?? 0;
+            for (const [blade, sign] of [["bladeA", 1], ["bladeB", -1]] as const) {
+              const b = jaws.getObjectByName(blade);
+              if (b) b.position.y = sign * (0.045 - 0.03 * close);
+            }
+          }
+        }
+        if (
+          name === "drill" &&
+          this.state.action &&
+          this.state.status === "running"
+        )
+          model.children[0].rotation.x += delta * 50;
+      }
+    const panTarget = this.location === "surgery" && this.trayView ? 1 : 0;
+    if (Math.abs(this.trayPan - panTarget) > 0.0001) {
+      this.trayPan = THREE.MathUtils.damp(
+        this.trayPan,
+        panTarget,
+        8,
+        Math.min(frameDelta, 0.5),
+      );
+      if (Math.abs(this.trayPan - panTarget) < 0.001)
+        this.trayPan = panTarget;
+      this.updateCamera();
+    }
+    this.tray?.update(this.heldTool);
+    if (this.dirty) {
+      if (
+        this.location === "surgery" &&
+        this.state.status === "running" &&
+        !this.trayView &&
+        this.trayPan < 0.001
+      ) {
+        // Breathing and pulse make the view alive; fatigue and shock make it worse.
+        const t = now / 1000,
+          beat = Math.sin((t * Math.PI * 2 * this.state.vitals.hr) / 60),
+          stress = 1 + Math.min(1.6, this.state.shock * 2 + this.state.injury);
+        const s = 0.009 * stress;
+        this.camera.position.set(
+          this.camBase.x + Math.sin(t * 0.7) * s + beat * 0.0012,
+          this.camBase.y + Math.sin(t * 0.5 + 1) * s,
+          this.camBase.z + Math.sin(t * 0.9 + 2) * s * 0.6 + Math.max(0, beat) * 0.0022,
+        );
+        this.camera.lookAt(this.camLook);
+        this.camera.updateMatrixWorld();
+      }
+      if (this.location === "surgery") {
+        this.aneurysm?.update(this.state, now / 1000);
+        this.tumor?.update(this.state, now / 1000);
+        this.wounds?.update(this.state, this.tip);
+        this.field?.update(
+          this.state,
+          this.tip,
+          this.surface(this.tip.x, this.tip.y),
+          now / 1000,
+        );
+        if (this.field && this.state.tumor) {
+          // Tumour lobules replace the fluid decals for this procedure.
+          for (const m of [...this.field.pools, ...this.field.stains]) m.visible = false;
+        }
+        if (
+          this.field &&
+          (this.accessPhase !== "surgery" || this.trayView || !this.heldTool || this.state.inspectionActive)
+        ) {
+          this.field.guide.visible = false;
+          this.field.contact.visible = false;
+          this.field.stream.visible = false;
+        }
+        if (this.field)
+          this.field.contact.quaternion.copy(this.camera.quaternion);
+      }
+      const scene =
+        this.location === "room" && this.room ? this.room.scene : this.scene;
+      const camera =
+        this.location === "room" && this.room
+          ? this.room.camera
+          : this.camera;
+      if (this.state.quality === "high" || this.state.quality === "ultra") {
+        this.beauty.scene = scene;
+        this.beauty.camera = camera;
+        this.occlusion.scene = scene;
+        this.occlusion.camera = camera;
+        this.bokeh.scene = scene;
+        this.bokeh.camera = camera;
+        // Focus on the instrument tip; the rest of the field softens around it.
+        const focus = camera.position.distanceTo(this.tip);
+        (this.bokeh.uniforms as { focus: { value: number } }).focus.value =
+          this.location === "surgery" ? focus : 6;
+        // Mood: calm, tense, crisis. It eases in so a collapse feels like the room closing in.
+        const crisis = Math.min(
+          1,
+          Math.max(
+            this.state.shock * 1.4,
+            (110 - this.state.vitals.sys) / 45,
+            this.state.aneurysm?.phase === "ruptured" ? 0.9 : 0,
+          ),
+        );
+        const g = this.grade.uniforms as Record<string, { value: number }>;
+        g.uCrisis.value += (Math.max(0, crisis) - g.uCrisis.value) * 0.05;
+        g.uTime.value = now / 1000;
+        if (this.state.action && (this.state.tool === "suction" || this.state.tool === "irrigation"))
+          this.lensBlood = Math.max(0, this.lensBlood - delta * 1.2);
+        else this.lensBlood = Math.max(0, this.lensBlood - delta * 0.09);
+        g.uBlood.value = this.lensBlood;
+        g.uAberration.value = 0.0012 + g.uCrisis.value * 0.0035 + (this.jolt > 0 ? 0.006 * this.jolt : 0);
+        this.jolt = Math.max(0, this.jolt - 0.06);
+        const u = this.occlusion.ssaoMaterial.uniforms;
+        u.cameraNear.value = camera.near;
+        u.cameraFar.value = camera.far;
+        u.cameraProjectionMatrix.value.copy(camera.projectionMatrix);
+        u.cameraInverseProjectionMatrix.value.copy(
+          camera.projectionMatrixInverse,
+        );
+        this.composer.render();
+      } else this.renderer.render(scene, camera);
+      this.dirty = false;
+      this.frameCount++;
+    }
+  }
   frame = (now: number) => {
     if (this.disposed) return;
     this.frameId = requestAnimationFrame(this.frame);
@@ -1412,6 +1667,8 @@ export class Engine {
     const delta = Math.min(frameDelta, 0.1);
     this.last = now;
     if (this.loaded) {
+      if (!this.dirty && !this.arrival && this.state.status !== "running") return;
+      const scan = this.location === "surgery" && this.state.drain && !this.arrival;
       // The mouse must be free the moment the operation stops, so result buttons can be clicked.
       if (this.state.status !== "running" && document.pointerLockElement) document.exitPointerLock();
       if (this.arrival) {
@@ -1421,6 +1678,14 @@ export class Engine {
       if (this.state.status === "running" && this.location === "room") {
         this.room?.update(delta, this.heldTool, now / 1000, this.state.tool);
         this.dirty = true;
+      } else if (scan && this.state.status === "running") {
+        // The CT covers the entire viewport. Only the simulation and UI are live.
+        this.accumulator += delta;
+        while (this.accumulator >= 1/60 && this.state.status === "running") {
+          tick(this.state, {clearance: 0.38, inField:false, pocket:-1, vessel:null,
+            shaftContact:false, tip:[0,0,0], bleedDistance:Infinity}, 1/60);
+          this.accumulator -= 1/60;
+        }
       } else if (this.state.status === "running") {
         this.stepCamera(delta);
         if (this.locked && this.heldTool && !this.trayView && !this.state.inspectionActive) this.aimCentre();
@@ -1469,7 +1734,7 @@ export class Engine {
               this.state.clearance < 0.12 &&
               this.state.clearance > -0.12
             )
-              this.bone?.carve(this.tip.x, this.tip.y, 1 / 60);
+              this.bone?.carve(this.tip.x, this.tip.y, this.state.difficulty === "resident" ? 1 / 36 : 1 / 60);
             this.accumulator -= 1 / 60;
             continue;
           }
@@ -1507,216 +1772,8 @@ export class Engine {
         }
         this.dirty = true;
       } else this.accumulator = 0;
-      if (this.location === "surgery" && this.state.status === "running") {
-        this.bone?.update(delta);
-        if (
-          this.accessPhase === "lifting" &&
-          (this.bone?.liftTime ?? 0) > 1.3
-        ) {
-          this.accessPhase = "surgery";
-          initializeProcedure(this.state);
-          if (this.state.bleedPosition) {
-            const [x, y] = this.state.bleedPosition;
-            this.state.bleedPosition[2] = this.surface(x, y) + 0.03;
-          }
-          this.stageSnapshots.set(0, structuredClone(this.state));
-          this.depthOffset = 0;
-          this.trayView = false;
-          // Bone work is over: the burr goes back and the nurse hands you the next instrument.
-          if (this.heldTool === "drill" || !this.belt.includes(this.heldTool as Tool)) this.equipDefault();
-          this.freezeInput();
-        }
-      }
-      const last = this.state.events[this.state.events.length - 1];
-      if (last && (last.type === "injury" || last.type === "rupture")) {
-        const id = `${last.time}|${last.detail}`;
-        if (id !== this.lastHurt) {
-          this.lastHurt = id;
-          this.jolt = 1;
-          if (last.type === "rupture" || this.state.bleeding > 0.3) this.lensBlood = 1;
-        }
-      }
-      let swapOffset = 0;
-      if (this.swap && this.state.status === "running") {
-        const s = this.swap;
-        s.t += delta;
-        const ease = (x: number) => x * x * (3 - 2 * x);
-        if (s.t < 0.18) swapOffset = ease(Math.min(1, s.t / 0.18));
-        else {
-          if (!s.done) {
-            s.done = true;
-            chooseTool(this.state, s.to);
-            this.heldTool = s.to;
-            this.tray?.update(s.to);
-            this.depthOffset = 0;
-            this.state.nurse = { id: (this.state.nurse?.id ?? 0) + 1, text: `${TOOLS[s.to].name}.` };
-            logEvent(this.state, "pickup", `Handed ${s.to}`);
-          }
-          swapOffset = 1 - ease(Math.min(1, (s.t - 0.18) / 0.27));
-          if (s.t >= 0.45) {
-            this.swap = null;
-            if (this.pendingPress && this.heldTool && this.state.status === "running") {
-              this.pendingPress = false;
-              this.state.action = true;
-              if (this.locked) this.aimCentre();
-              else this.aimAt(this.lastClient.x, this.lastClient.y);
-            }
-          }
-        }
-        this.dirty = true;
-      }
-      for (const [name, model] of Object.entries(this.tools))
-        if (model) {
-          model.visible =
-            this.location === "surgery" &&
-            name === this.heldTool &&
-            !this.state.inspectionActive;
-          if (name === this.heldTool && !this.trayView) {
-            // The instrument runs from the tip back toward your own gloved hand,
-            // low and to the right of your view, like a real first-person hold.
-            const orient = model.getObjectByName("shaft") ?? model;
-            const axis = (orient.userData.axis as THREE.Vector3 | undefined) ?? new THREE.Vector3(1, 0, 0);
-            const f = this.forward(),
-              right = new THREE.Vector3(f.y, -f.x, 0).normalize(),
-              hand = this.fp.pos
-                .clone()
-                .addScaledVector(f, 2.5)
-                .addScaledVector(right, 2.6)
-                .addScaledVector(new THREE.Vector3(0, 0, 1), -3.2);
-            const dir = hand.sub(this.tip).normalize();
-            orient.quaternion.setFromUnitVectors(axis.clone().normalize(), dir);
-          }
-          if (this.trayView) model.position.set(0.7, -2.5, 1.6);
-          else model.position.copy(this.tip).add(new THREE.Vector3(0.6 * swapOffset, -1.0 * swapOffset, 0.1 * swapOffset));
-          // The glove stains as the patient loses blood.
-          gloveLatex.color.lerpColors(CLEAN_GLOVE, BLOODY_GLOVE, Math.min(1, this.state.bloodLoss / 420));
-          const bloodTip = (model.getObjectByName("shaft") ?? model).getObjectByName("bloodTip");
-          if (bloodTip) {
-            const amount = Math.min(1, this.state.bloodLoss / 160 + this.state.bleeding * 0.4);
-            bloodTip.visible = amount > 0.12 && name !== "irrigation";
-            bloodTip.scale.set(1, 0.6 + amount * 0.9, 0.6 + amount * 0.9);
-          }
-          if (name === "clip") {
-            const jaws = model.getObjectByName("jaws");
-            if (jaws) {
-              jaws.rotation.z = this.state.clipAngle;
-              const close = this.state.aneurysm?.clipProgress ?? 0;
-              for (const [blade, sign] of [["bladeA", 1], ["bladeB", -1]] as const) {
-                const b = jaws.getObjectByName(blade);
-                if (b) b.position.y = sign * (0.045 - 0.03 * close);
-              }
-            }
-          }
-          if (
-            name === "drill" &&
-            this.state.action &&
-            this.state.status === "running"
-          )
-            model.children[0].rotation.x += delta * 50;
-        }
-      const panTarget = this.location === "surgery" && this.trayView ? 1 : 0;
-      if (Math.abs(this.trayPan - panTarget) > 0.0001) {
-        this.trayPan = THREE.MathUtils.damp(
-          this.trayPan,
-          panTarget,
-          8,
-          Math.min(frameDelta, 0.5),
-        );
-        if (Math.abs(this.trayPan - panTarget) < 0.001)
-          this.trayPan = panTarget;
-        this.updateCamera();
-      }
-      this.tray?.update(this.heldTool);
-      if (this.dirty) {
-        if (
-          this.location === "surgery" &&
-          this.state.status === "running" &&
-          !this.trayView &&
-          this.trayPan < 0.001
-        ) {
-          // Breathing and pulse make the view alive; fatigue and shock make it worse.
-          const t = now / 1000,
-            beat = Math.sin((t * Math.PI * 2 * this.state.vitals.hr) / 60),
-            stress = 1 + Math.min(1.6, this.state.shock * 2 + this.state.injury);
-          const s = 0.009 * stress;
-          this.camera.position.set(
-            this.camBase.x + Math.sin(t * 0.7) * s + beat * 0.0012,
-            this.camBase.y + Math.sin(t * 0.5 + 1) * s,
-            this.camBase.z + Math.sin(t * 0.9 + 2) * s * 0.6 + Math.max(0, beat) * 0.0022,
-          );
-          this.camera.lookAt(this.camLook);
-          this.camera.updateMatrixWorld();
-        }
-        this.aneurysm?.update(this.state, now / 1000);
-        this.tumor?.update(this.state, now / 1000);
-        this.wounds?.update(this.state, this.tip);
-        this.field?.update(
-          this.state,
-          this.tip,
-          this.surface(this.tip.x, this.tip.y),
-          now / 1000,
-        );
-        if (this.field && this.state.tumor) {
-          // Tumour lobules replace the fluid decals for this procedure.
-          for (const m of [...this.field.pools, ...this.field.stains]) m.visible = false;
-        }
-        if (
-          this.field &&
-          (this.accessPhase !== "surgery" || this.trayView || !this.heldTool || this.state.inspectionActive)
-        ) {
-          this.field.guide.visible = false;
-          this.field.contact.visible = false;
-          this.field.stream.visible = false;
-        }
-        if (this.field)
-          this.field.contact.quaternion.copy(this.camera.quaternion);
-        const scene =
-          this.location === "room" && this.room ? this.room.scene : this.scene;
-        const camera =
-          this.location === "room" && this.room
-            ? this.room.camera
-            : this.camera;
-        if (this.state.quality === "high" || this.state.quality === "ultra") {
-          this.beauty.scene = scene;
-          this.beauty.camera = camera;
-          this.occlusion.scene = scene;
-          this.occlusion.camera = camera;
-          this.bokeh.scene = scene;
-          this.bokeh.camera = camera;
-          // Focus on the instrument tip; the rest of the field softens around it.
-          const focus = camera.position.distanceTo(this.tip);
-          (this.bokeh.uniforms as { focus: { value: number } }).focus.value =
-            this.location === "surgery" ? focus : 6;
-          // Mood: calm, tense, crisis. It eases in so a collapse feels like the room closing in.
-          const crisis = Math.min(
-            1,
-            Math.max(
-              this.state.shock * 1.4,
-              (110 - this.state.vitals.sys) / 45,
-              this.state.aneurysm?.phase === "ruptured" ? 0.9 : 0,
-            ),
-          );
-          const g = this.grade.uniforms as Record<string, { value: number }>;
-          g.uCrisis.value += (Math.max(0, crisis) - g.uCrisis.value) * 0.05;
-          g.uTime.value = now / 1000;
-          if (this.state.action && (this.state.tool === "suction" || this.state.tool === "irrigation"))
-            this.lensBlood = Math.max(0, this.lensBlood - delta * 1.2);
-          else this.lensBlood = Math.max(0, this.lensBlood - delta * 0.09);
-          g.uBlood.value = this.lensBlood;
-          g.uAberration.value = 0.0012 + g.uCrisis.value * 0.0035 + (this.jolt > 0 ? 0.006 * this.jolt : 0);
-          this.jolt = Math.max(0, this.jolt - 0.06);
-          const u = this.occlusion.ssaoMaterial.uniforms;
-          u.cameraNear.value = camera.near;
-          u.cameraFar.value = camera.far;
-          u.cameraProjectionMatrix.value.copy(camera.projectionMatrix);
-          u.cameraInverseProjectionMatrix.value.copy(
-            camera.projectionMatrixInverse,
-          );
-          this.composer.render();
-        } else this.renderer.render(scene, camera);
-        this.dirty = false;
-        this.frameCount++;
-      }
+      if (!scan) this.renderWorld(now, delta, frameDelta);
+      else this.dirty = false;
       this.audio.update(
         now / 1000,
         this.state.action,
@@ -1736,16 +1793,18 @@ export class Engine {
             : 60;
         this.frameCount = 0;
         this.fpsAt = now;
-        if (this.autoQuality && this.state.status === "running" && this.state.quality !== "low") {
-          // Step down one preset at a time when the frame rate collapses.
-          this.slowFrames = this.fps < 24 ? this.slowFrames + 1 : 0;
-          if (this.slowFrames >= 3) {
-            const order: Quality[] = ["low", "balanced", "high", "ultra"];
-            this.setQuality(order[order.indexOf(this.state.quality) - 1], true);
+        if (this.autoQuality && !scan && this.state.status === "running") {
+          // Change resolution without recompiling material and shadow variants.
+          this.slowFrames = this.fps < 32 ? this.slowFrames + 1 : 0;
+          if (this.slowFrames >= 2 && this.pixelBudget > 260000) {
+            const canvas = this.renderer.domElement;
+            this.pixelBudget = Math.max(260000, canvas.width * canvas.height * 0.7);
+            this.slowFrames = 0;
+            this.resize();
           }
         }
       }
-      if (now - this.publishAt > 100) {
+      if (this.state.status !== "running" || now - this.publishAt > (scan ? 32 : 80)) {
         this.publishAt = now;
         this.emit();
       }

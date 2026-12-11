@@ -16,7 +16,7 @@ export class BoneWindow {
     life: 0,
   }));
   particleIndex = 0;
-  geometryDirty = false;
+  private changed = new Set<number>();
   liftTime = -1;
   positions: Float32Array;
   colors: Float32Array;
@@ -192,8 +192,7 @@ export class BoneWindow {
   }
   carve(x: number, y: number, dt: number) {
     if (this.liftTime >= 0) return;
-    if (this.cut.carve(x, y, dt)) {
-      this.geometryDirty = true;
+    if (this.cut.carve(x, y, dt, i => this.changed.add(i))) {
       for (let i = 0; i < 3; i++) {
         const p = this.particles[this.particleIndex++ % this.particles.length];
         p.life = 0.5 + Math.random() * 0.5;
@@ -206,8 +205,35 @@ export class BoneWindow {
       }
     }
   }
+  // During drilling each grid cell keeps two triangle slots. Collapse
+  // removed triangles in place instead of replacing the GPU index buffer.
+  private flushCut() {
+    if (!this.changed.size) return;
+    const { damage, columns, rows } = this.cut;
+    const stride = columns + 1;
+    const index = this.geometry.index!;
+    for (const i of this.changed) {
+      const z = this.height(this.positions[i*3], this.positions[i*3+1]);
+      this.positions[i*3+2] = z - damage[i]*0.16;
+      this.colors.fill(1 - damage[i]*0.48, i*3, i*3+3);
+      const col = i % stride, row = Math.floor(i/stride);
+      for (let y = Math.max(row-1,0); y <= Math.min(row,rows-1); y++)
+        for (let x = Math.max(col-1,0); x <= Math.min(col,columns-1); x++) {
+          const a = y*stride+x, b = a+1, c = a+stride, d = c+1;
+          const base = 6*(y*columns+x);
+          if ((damage[a]+damage[b]+damage[c])/3 >= 0.9) index.array.fill(a, base, base+3);
+          if ((damage[b]+damage[d]+damage[c])/3 >= 0.9) index.array.fill(b, base+3, base+6);
+        }
+    }
+    this.changed.clear();
+    index.needsUpdate = true;
+    this.geometry.attributes.position.needsUpdate = true;
+    this.geometry.attributes.color.needsUpdate = true;
+    this.geometry.computeVertexNormals();
+  }
   lift() {
     if (this.cut.progress < 0.97 || this.liftTime >= 0) return false;
+    this.flushCut();
     const geometry = this.geometry.clone(),
       old = this.geometry.index!,
       indices: number[] = [];
@@ -275,10 +301,7 @@ export class BoneWindow {
     this.update(0);
   }
   update(dt: number) {
-    if (this.geometryDirty) {
-      this.rebuild();
-      this.geometryDirty = false;
-    }
+    this.flushCut();
     if (this.liftTime >= 0 && this.flap) {
       this.liftTime += dt;
       const t = THREE.MathUtils.smoothstep(this.liftTime, 0, 1.3);
@@ -286,8 +309,11 @@ export class BoneWindow {
       this.flap.rotation.set(t * 0.6, t * 0.7, t * -0.3);
       this.flap.visible = this.liftTime < 1.5;
     }
+    if (!this.dust.visible && !this.particles.some(p => p.life > 0)) return;
+    this.dust.visible = false;
     this.particles.forEach((p, i) => {
       if (p.life > 0) {
+        this.dust.visible = true;
         p.life -= dt;
         p.v.z -= dt * 1.8;
         p.p.addScaledVector(p.v, dt);
@@ -304,6 +330,7 @@ export class BoneWindow {
     this.dust.geometry.attributes.position.needsUpdate = true;
   }
   reset() {
+    this.changed.clear();
     this.cut.reset();
     this.flap?.geometry.dispose();
     this.flap?.removeFromParent();

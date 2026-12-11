@@ -9,8 +9,7 @@ export class SurgicalAudio {
     if (value) {
       this.context ??= new AudioContext();
       void this.context.resume();
-    } else if (this.gain)
-      this.gain.gain.setTargetAtTime(0, this.context!.currentTime, 0.03);
+    } else if (this.context) void this.context.suspend();
   }
   update(
     time: number,
@@ -72,7 +71,7 @@ export class SurgicalAudio {
   flat: OscillatorNode | null = null;
   flatGain: GainNode | null = null;
   lastBreath = 0;
-  flatSince = 0;
+
   hum: GainNode | null = null;
   /** Wet, textured sound under the instruments, a ventilator, and a flatline on death. */
   texture(time: number, active: boolean, tool: string, running: boolean, dead: boolean, bleeding: number) {
@@ -109,7 +108,7 @@ export class SurgicalAudio {
       }
     }
     this.hum.gain.setTargetAtTime(
-      dead ? 0.004 : 0.011 + 0.004 * Math.sin(time * 0.8) + (Math.random() > 0.992 ? -0.008 : 0),
+      !running ? 0 : 0.011 + 0.004 * Math.sin(time * 0.8) + (Math.random() > 0.992 ? -0.008 : 0),
       ctx.currentTime,
       0.08,
     );
@@ -161,9 +160,7 @@ export class SurgicalAudio {
       this.flat.connect(this.flatGain);
       this.flatGain.connect(ctx.destination);
       this.flat.start();
-      this.flatSince = time;
-    } else if (dead && this.flat && this.flatGain && time - this.flatSince > 4) {
-      this.flatGain.gain.setTargetAtTime(0, ctx.currentTime, 0.8);
+      this.flatGain.gain.setTargetAtTime(0, ctx.currentTime + 4, 0.8);
     } else if (!dead && this.flat) {
       this.flat.stop();
       this.flat = null;

@@ -1,7 +1,8 @@
 import { today, earnedDaily, rounds, dailyCase } from "./game/shift";
 import { Title } from "./ui/Title";
 import { useEffect, useRef, useState } from "react";
-import { Engine, type Snapshot } from "./game/engine";
+import { CodeRed } from "./ui/CodeRed";
+import type { Engine, Snapshot } from "./game/engine";
 import { CASES, createState, score, type CaseId, type Quality } from "./game/simulation";
 import { GameHud } from "./ui/GameHud";
 import { Icon } from "./ui/Icons";
@@ -19,6 +20,7 @@ const initial: Snapshot = {
   loaded: false,
   error: "",
   fps: 60,
+  autoQuality: true,
   location: "room",
   roomPrompt: "",
   heldTool: null,
@@ -73,7 +75,13 @@ export default function App() {
     engine = useRef<Engine | null>(null),
     resumeAfterMenu = useRef(false),
     returnToWorkstation = useRef(false);
-  const [view, setView] = useState<Snapshot>(initial),
+  const [requested, setRequested] = useState(false);
+  const [exploring, setExploring] = useState(false);
+  const [arcade, setArcade] = useState(false);
+  const [view, setView] = useState<Snapshot>(() => {
+    try { return { ...initial, sound: localStorage.getItem("suture.sound") !== "off" }; }
+    catch { return { ...initial, sound: true }; }
+  }),
     [overlay, setOverlay] = useState<Overlay>("none"),
     [progress, setProgress] = useState(savedProgress),
     [selected, setSelected] = useState<CaseId>("case04"),
@@ -88,7 +96,7 @@ export default function App() {
   }, []);
   const daily = dailyCase(day);
   const nextCase = rounds.find(id => progress[id] === undefined && id !== view.caseId);
-  const home = view.loaded && !view.error && view.status === "ready" && overlay === "none";
+  const home = !exploring && !view.error && view.status === "ready" && overlay === "none";
   function brief(id: CaseId, standard: Difficulty) {
     setSelected(id);
     setDifficulty(standard);
@@ -187,26 +195,35 @@ export default function App() {
     setOverlay(which);
   }
   useEffect(() => {
-    if (!field.current) return;
-    try {
+    if (!home && !view.error) setRequested(true);
+    if (exploring && view.loaded) {
+      setExploring(false);
+      engine.current?.startRoom();
+    }
+  }, [home, exploring, view.loaded, view.error]);
+  useEffect(() => {
+    if (!requested) return;
+    let cancelled = false;
+    import("./game/engine").then(({ Engine }) => {
+      if (cancelled || !field.current) return;
       const game = new Engine(field.current, setView);
+      game.state.sound = view.sound;
       engine.current = game;
       if (import.meta.env.DEV) window.__SUTURE__ = game;
-      return () => {
-        game.dispose();
-        delete window.__SUTURE__;
-      };
-    } catch (e) {
-      setView((s) => ({
-        ...s,
-        error: e instanceof Error ? e.message : "WebGL is unavailable.",
-      }));
-    }
-  }, []);
+    }).catch((e) => {
+      if (!cancelled) setView(s => ({ ...s, error: e instanceof Error ? e.message : "WebGL is unavailable." }));
+    });
+    return () => {
+      cancelled = true;
+      engine.current?.dispose();
+      delete window.__SUTURE__;
+    };
+  }, [requested]);
   useEffect(() => {
     if (engine.current) {
       engine.current.onWorkstationRequest = () => open("cases");
       engine.current.onPauseRequest = () => {
+        if (arcade) return;
         if (overlay !== "none") close();
         else if (playing) engine.current?.pause();
         else if (paused) engine.current?.resume();
@@ -266,7 +283,8 @@ export default function App() {
     engine.current?.startSurgery();
   }
   function toggleSound() {
-    engine.current?.toggleSound();
+    if (engine.current) engine.current.toggleSound();
+    else setView(s => ({ ...s, sound: !s.sound }));
     try {
       localStorage.setItem("suture.sound", view.sound ? "off" : "on");
     } catch {
@@ -314,10 +332,11 @@ export default function App() {
       {alarm && <div className="alarm-vignette" aria-hidden="true" />}
       {haze > 0.02 && <div className="blood-haze" style={{ opacity: haze }} aria-hidden="true" />}
       {fade > 0.02 && <div className="fade-vignette" style={{ opacity: fade }} aria-hidden="true" />}
-      {home && <Title completed={rounds.filter(id => progress[id] !== undefined).length}
+      {arcade && <CodeRed sound={view.sound} onSound={toggleSound} onExit={() => setArcade(false)} />}
+      {home && !arcade && <Title emergency={() => setArcade(true)} completed={rounds.filter(id => progress[id] !== undefined).length}
         daily={daily} won={day === wonDay} begin={() => open("cases")}
         practice={() => brief("lab", "resident")} challenge={() => brief(daily, "attending")}
-        explore={() => engine.current?.startRoom()} guide={() => open("guide")}
+        explore={() => setExploring(true)} guide={() => open("guide")}
         settings={() => open("settings")} sound={view.sound} audio={toggleSound} expand={fullscreen}/>}
       {!home && <header className="hud-top">
         <div className="identity">
@@ -383,7 +402,7 @@ export default function App() {
         />
       )}
       {!home && menuOpen && <div className="menu-scrim" />}
-      {!view.loaded && !view.error && (
+      {!home && !view.loaded && !view.error && (
         <div className="loading-screen" role="status">
           <span className="loading-ring" />
           <h1>Preparing your station</h1>
@@ -447,6 +466,7 @@ export default function App() {
                 <Icon name="arrow" />
               </button>
               <div className="pause-options">
+                <button onClick={() => engine.current?.setCase("lab")}>Main menu <Icon name="arrow" size={16}/></button>
                 <button onClick={() => open("guide")}>
                   How to play
                   <Icon name="help" size={16} />
@@ -655,14 +675,15 @@ export default function App() {
               <label className="setting-row">
                 <span>
                   <strong>Graphics</strong>
-                  <small>Steps down by itself if the frame rate drops. Ultra wants a dedicated GPU.</small>
+                  <small>Auto adapts resolution for smoother play. Your choice is saved on this device.</small>
                 </span>
                 <select
-                  value={view.quality}
+                  value={view.autoQuality ? "auto" : view.quality}
                   onChange={(e) =>
-                    engine.current?.setQuality(e.target.value as Quality)
+                    e.target.value === "auto" ? engine.current?.setQuality("low", true) : engine.current?.setQuality(e.target.value as Quality)
                   }
                 >
+                  <option value="auto">Auto · adaptive resolution</option>
                   <option value="low">Low · fastest</option>
                   <option value="balanced">Balanced · shadows</option>
                   <option value="high">High · occlusion, bloom, grade</option>

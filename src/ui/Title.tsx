@@ -3,9 +3,9 @@ import { Icon } from "./Icons";
 
 import { rounds } from "../game/shift";
 
-export function Title({ completed, daily, won, begin, practice, challenge, explore, guide, settings, sound, audio, expand }: {
+export function Title({ emergency, completed, daily, won, begin, practice, challenge, explore, guide, settings, sound, audio, expand }: {
   completed: number; daily: CaseId; won: boolean; sound: boolean;
-  begin():void; practice():void; challenge():void; explore():void; guide():void;
+  emergency():void; begin():void; practice():void; challenge():void; explore():void; guide():void;
   settings():void; audio():void; expand():void;
 }) {
   return <section className="night" aria-label="Main menu">
@@ -28,6 +28,7 @@ export function Title({ completed, daily, won, begin, practice, challenge, explo
       <p>Six patients. One surgeon. Every second counts.</p>
       <div className="night-actions">
         <button onClick={begin}>Begin shift <Icon name="arrow" size={23}/></button>
+        <button className="rush-link" onClick={emergency}><strong>Code Red</strong><small>60s emergency</small><Icon name="arrow"/></button>
         <button onClick={practice}>Instrument lab <Icon name="arrow"/></button>
         <button onClick={explore}>Walk the operating room <Icon name="arrow"/></button>
         <button onClick={guide}>How to play <Icon name="help"/></button>

@@ -43,7 +43,7 @@ export class BoneCut {
       this.path.length
     );
   }
-  carve(x: number, y: number, dt: number) {
+  carve(x: number, y: number, dt: number, changedVertex?: (i: number) => void) {
     let changed = false;
     const radius = 0.115;
     const col = Math.round((x / this.width + 0.5) * this.columns),
@@ -63,6 +63,7 @@ export class BoneCut {
         );
         if (next !== this.damage[i]) {
           this.damage[i] = next;
+          changedVertex?.(i);
           changed = true;
         }
       }
