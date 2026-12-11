@@ -1,3 +1,5 @@
+import { today, earnedDaily, rounds, dailyCase } from "./game/shift";
+import { Title } from "./ui/Title";
 import { useEffect, useRef, useState } from "react";
 import { Engine, type Snapshot } from "./game/engine";
 import { CASES, createState, score, type CaseId, type Quality } from "./game/simulation";
@@ -76,6 +78,22 @@ export default function App() {
     [progress, setProgress] = useState(savedProgress),
     [selected, setSelected] = useState<CaseId>("case04"),
     [difficulty, setDifficulty] = useState<Difficulty>("attending");
+  const [day, setDay] = useState(today);
+  const [wonDay, setWonDay] = useState(() => {
+    try { return Number(localStorage.getItem("suture.daily")); } catch { return -1; }
+  });
+  useEffect(() => {
+    const timer = setInterval(() => setDay(today()), 10000);
+    return () => clearInterval(timer);
+  }, []);
+  const daily = dailyCase(day);
+  const nextCase = rounds.find(id => progress[id] === undefined && id !== view.caseId);
+  const home = view.loaded && !view.error && view.status === "ready" && overlay === "none";
+  function brief(id: CaseId, standard: Difficulty) {
+    setSelected(id);
+    setDifficulty(standard);
+    setOverlay("briefing");
+  }
   const playing = view.status === "running",
     ready = view.status === "ready",
     paused = view.status === "paused",
@@ -162,8 +180,7 @@ export default function App() {
     if (overlay === "cases" && (which === "guide" || which === "settings"))
       returnToWorkstation.current = true;
     if (which === "cases") {
-      // Start new players on a high-stakes case, not the practice field.
-      setSelected(view.caseId === "lab" && !view.procedureStarted ? selected : view.caseId);
+      setSelected(ready ? nextCase ?? selected : view.caseId);
       returnToWorkstation.current = false;
     }
     engine.current?.pause();
@@ -198,6 +215,11 @@ export default function App() {
   });
   useEffect(() => {
     if (view.status !== "success") return;
+    const finished = today();
+    if (earnedDaily(view, finished)) {
+      setWonDay(finished);
+      try { localStorage.setItem("suture.daily", String(finished)); } catch { /* session only */ }
+    }
     setProgress((old) => {
       const next = {
         ...old,
@@ -292,7 +314,12 @@ export default function App() {
       {alarm && <div className="alarm-vignette" aria-hidden="true" />}
       {haze > 0.02 && <div className="blood-haze" style={{ opacity: haze }} aria-hidden="true" />}
       {fade > 0.02 && <div className="fade-vignette" style={{ opacity: fade }} aria-hidden="true" />}
-      <header className="hud-top">
+      {home && <Title completed={rounds.filter(id => progress[id] !== undefined).length}
+        daily={daily} won={day === wonDay} begin={() => open("cases")}
+        practice={() => brief("lab", "resident")} challenge={() => brief(daily, "attending")}
+        explore={() => engine.current?.startRoom()} guide={() => open("guide")}
+        settings={() => open("settings")} sound={view.sound} audio={toggleSound} expand={fullscreen}/>}
+      {!home && <header className="hud-top">
         <div className="identity">
           <button
             className="wordmark"
@@ -314,7 +341,7 @@ export default function App() {
           >
             <Icon name={view.sound ? "sound" : "mute"} />
           </button>
-          <time>{clock(view.elapsed)}</time>
+          <time>{clock(view.elapsed)}{view.location === "surgery" && live && <span className="par"> / {clock(caseInfo.parSeconds)} PAR</span>}</time>
           {overlay === "none" && (playing || paused) && (
             <button
               className="pause-button"
@@ -327,7 +354,7 @@ export default function App() {
             </button>
           )}
         </div>
-      </header>
+      </header>}
       {!menuOpen && view.drain && view.location === "surgery" && (
         <DrainGame
           view={view}
@@ -355,7 +382,7 @@ export default function App() {
           onWorkstation={() => engine.current?.openWorkstation()}
         />
       )}
-      {menuOpen && <div className="menu-scrim" />}
+      {!home && menuOpen && <div className="menu-scrim" />}
       {!view.loaded && !view.error && (
         <div className="loading-screen" role="status">
           <span className="loading-ring" />
@@ -382,7 +409,7 @@ export default function App() {
           onDone={finishArrival}
         />
       )}
-      {view.loaded && !view.error && menuOpen && overlay !== "arrival" && (
+      {!home && view.loaded && !view.error && menuOpen && overlay !== "arrival" && (
         <section
           className={`menu-panel ${overlay === "guide" ? "guide-panel" : ""} ${overlay === "cases" ? "workstation-panel" : ""} ${overlay === "briefing" ? "briefing-panel" : ""}`}
           role="dialog"
@@ -399,33 +426,13 @@ export default function App() {
             <h1 className={ready && overlay === "none" ? "title-big" : ""}>{title}</h1>
           )}
           {overlay === "briefing" && (
-            <Briefing
+            <Briefing daily={selected === daily}
               caseId={selected}
               difficulty={difficulty}
               onDifficulty={setDifficulty}
               onStart={scrubIn}
               onBack={() => setOverlay("cases")}
             />
-          )}
-          {overlay === "none" && ready && (
-            <div className="title-menu">
-              <p className="title-kicker">NEUROSURGERY · NIGHT SHIFT</p>
-              <p className="menu-description">
-                You are the only surgeon awake. Six patients are waiting.
-              </p>
-              <button className="menu-row primary" onClick={() => open("cases")}>
-                Begin shift
-                <Icon name="arrow" size={18} />
-              </button>
-              <button className="menu-row" onClick={() => engine.current?.startRoom()}>
-                Walk the operating room
-                <Icon name="arrow" size={18} />
-              </button>
-              <button className="menu-row" onClick={() => open("guide")}>
-                How to play
-                <Icon name="arrow" size={18} />
-              </button>
-            </div>
           )}
           {overlay === "none" && paused && (
             <>
@@ -476,10 +483,11 @@ export default function App() {
           )}
           {overlay === "cases" && (
             <div className="workstation-screen">
+              {ready && <button className="back-button" onClick={close}><Icon name="arrow"/> Main menu</button>}
               <div className="workstation-status"><span />SUTURE / PROCEDURE LIBRARY<span>ONLINE</span></div>
               <h1>Case workstation</h1>
               <p className="menu-description">
-                Select a procedure to prepare your surgical field.
+                {rounds.filter(id => progress[id] !== undefined).length}/6 cleared · Daily challenge — {CASES[daily].name}
               </p>
               <div className="case-list">
                 {(Object.keys(CASES) as CaseId[]).map((id) => (
@@ -493,7 +501,7 @@ export default function App() {
                     <span>
                       <strong>{CASES[id].name}</strong>
                       <small>
-                        {id === "lab" ? "Practice" : `${PATIENTS[id].name}, ${PATIENTS[id].age}`} · {CASES[id].difficulty} · {CASES[id].kind === "washout" ? `${CASES[id].pockets.length} pockets` : CASES[id].duration.toLowerCase()}
+                        {id === "lab" ? "Training field" : `${PATIENTS[id].name}, ${PATIENTS[id].age}`} · {CASES[id].difficulty} · {CASES[id].kind === "washout" ? `${CASES[id].pockets.length} pockets` : CASES[id].duration.toLowerCase()}
                       </small>
                     </span>
                     {progress[id] !== undefined ? (
@@ -688,6 +696,7 @@ export default function App() {
                         ? "The drain is in place and the pressure has settled."
                         : "Collection cleared. Field rinsed. Final inspection complete."}
               </p>
+              {view.caseId === daily && <p className="daily-note">{wonDay === day ? "✓ Daily challenge complete" : "Daily challenge · Earn A on Attending or Chief"}</p>}
               <Debrief view={view} best={progress[view.caseId]}>
               <button
                 className="primary-button"
@@ -706,18 +715,11 @@ export default function App() {
                 Choose another case
                 <Icon name="arrow" size={17} />
               </button>
-              {!failed && view.caseId === "lab" && (
-                <button
-                  className="secondary-button"
-                  onClick={() => {
-                    engine.current?.setCase("case01");
-                    engine.current?.startSurgery();
-                  }}
-                >
-                  Try the challenge
-                  <Icon name="arrow" size={17} />
-                </button>
-              )}
+              {!failed && nextCase && <button className="secondary-button" onClick={() => brief(nextCase, difficulty)}>
+                Next · {CASES[nextCase].name}<Icon name="arrow"/>
+              </button>}
+              {!failed && !nextCase && <p className="daily-note">Shift complete · All six patients cleared</p>}
+              <button className="secondary-button" onClick={() => engine.current?.setCase("lab")}>Main menu</button>
               </Debrief>
               <p className="menu-footnote">
                 {DIFFICULTIES[view.difficulty].name} ·{" "}
@@ -728,7 +730,7 @@ export default function App() {
           )}
         </section>
       )}
-      {menuOpen && view.loaded && overlay !== "cases" && (
+      {!home && menuOpen && view.loaded && overlay !== "cases" && (
         <footer className="menu-bottom">
           <span>Fictional surgical game · Not medical training</span>
           <div>

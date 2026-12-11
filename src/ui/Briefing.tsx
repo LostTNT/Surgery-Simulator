@@ -11,13 +11,13 @@ const CONTROLS: Record<string, [string, string][]> = {
   drain: [["MOUSE", "Aim"], ["SPACE", "Advance"], ["R", "Withdraw"], ["E", "Secure"]],
 };
 export function Briefing({
-  caseId,
+  daily, caseId,
   difficulty,
   onDifficulty,
   onStart,
   onBack,
 }: {
-  caseId: CaseId;
+  daily: boolean; caseId: CaseId;
   difficulty: Difficulty;
   onDifficulty: (d: Difficulty) => void;
   onStart: () => void;
@@ -68,6 +68,7 @@ export function Briefing({
         </div>
         <ScanImage kind={p.scan} caption={p.scanCaption} />
       </div>
+      {daily && <p className="daily-note">Daily challenge · Score 85+ on Attending or Chief by midnight UTC{difficulty === "resident" && " · Resident runs are practice only"}</p>}
       <fieldset className="difficulty">
         <legend>Operating standard</legend>
         {(Object.keys(DIFFICULTIES) as Difficulty[]).map((d) => (

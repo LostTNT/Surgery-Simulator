@@ -8,6 +8,12 @@
 
 > Suture is a game. Its patients are fictional and its procedures are simplified. It is **not** medical training, medical advice or a clinical simulator.
 
+## Night shift
+
+Choose **Begin shift** to open the case list at the first uncleared patient, or **Instrument lab** for a guided practice run. Follow the moving ring to find unfinished sections of the cut. After a successful case, the debrief offers the next uncleared patient. Best scores and the six completion marks are saved in this browser.
+
+**Daily challenge** rotates through all six patients at midnight UTC. Finish the featured case with at least 85 points on Attending or Chief before the changeover. Any qualifying run counts. The par clock shows the target for full pace points, and play continues past it.
+
 ## The 60-second pitch
 
 Most surgery games are one loop with different skins. Suture's cases play differently from each other:

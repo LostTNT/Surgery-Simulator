@@ -49,6 +49,8 @@ export function GameHud({
     canExamine = !opening && inspectionReady(view),
     examining = view.inspectionActive,
     showControlStep = caseInfo.initialBleeding > 0 || needsBipolar;
+  const guidePoint = view.guided && opening && !cutReady
+    ? view.cutGuide.find(point => !point.done) : undefined;
   const an = view.aneurysm;
   const anStage = !an
     ? 0
@@ -112,7 +114,7 @@ export function GameHud({
   const anDetails = [
     "Hold bipolar on each marked tether for a moment. Stay well clear of the dome.",
     "Hold gentle suction at the marked spot beside the neck. Slow hands keep the wall calm.",
-    "Rotate the clip with A / D until it lies along the artery, centre it on the neck and hold to close.",
+    "Rotate the clip with the wheel until it lies along the artery, centre it on the neck and hold to close.",
     examining ? "Keep instruments idle while the final check completes." : "The aneurysm is secured. Click Examine field to finish.",
   ];
   const tuTitles = ["Seal the feeders", "Debulk the tumour", examining ? "Examining the field…" : "Examine the field"];
@@ -134,7 +136,7 @@ export function GameHud({
   const details = tu ? tuDetails : an ? anDetails : [
     cutReady
       ? "The cut is complete. Lift the freed flap to continue."
-      : "Hold the burr along the dotted path. Move slowly to cut through.",
+      : view.guided ? "Hold the burr on the ring. Follow it slowly around the dotted path." : "Hold the burr steady and trace the outline slowly.",
     "Aim at a numbered pocket. Hold to remove fluid.",
     "Pick up irrigation. Hold over the field to rinse.",
     examining
@@ -203,8 +205,9 @@ export function GameHud({
       ) : (
         <section className="obj" aria-live="polite">
           <small>
-            STEP {stepNo}/{steps.length} · {stepLabel.toUpperCase()}
+            STEP {stepNo}/{steps.length} · {stepLabel.toUpperCase()} · {percent}%
           </small>
+          <div className="stages">{steps.map((stage,i) => <i key={stage.label} className={i < stepNo-1 ? "done" : i === stepNo-1 ? "now" : ""}/>)}</div>
           <h1 key={title}>{title}</h1>
           <i className="hair">
             <b style={{ width: `${percent}%` }} />
@@ -277,6 +280,11 @@ export function GameHud({
                     />
                   );
                 })}
+                {guidePoint && <g transform={`translate(${guidePoint.x} ${guidePoint.y})`}>
+                  <circle r="11" stroke="#032326" strokeWidth="4" fill="none"/>
+                  <circle r="11" stroke="#78f5dc" strokeWidth="2" fill="none"/>
+                  <circle r="3" fill="#032326"/>
+                </g>}
               </svg>
             )}
           <div className="target-layer">

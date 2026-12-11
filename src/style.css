@@ -2497,3 +2497,130 @@ h1, h2 { font-family: var(--display); font-weight: 600; letter-spacing: -0.01em;
 .cine-title { bottom: auto; top: 22vh; }
 .nurse { animation: nurse-fade 1.8s ease-out both; }
 @keyframes nurse-fade { 0% { opacity: 0; transform: translate(-50%, 4px); } 12%, 70% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+
+/* Night shift */
+.game { --clinical:#71f3dd; --text-dim:#b7cbcf; --text-faint:#94adb2; }
+.night {
+  position:absolute; inset:0; z-index:12; isolation:isolate; overflow:auto;
+  background:#020d13; color:#f2fbff; padding:0 6vw;
+  display:grid; grid-template-columns:1fr auto; grid-template-rows:auto 1fr auto;
+  --mint:#78f5dc;
+}
+.night::before,.loading-screen::before {
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:linear-gradient(0deg,#010910ee,transparent 35%),linear-gradient(90deg,#01091091,transparent 62%),url('/night.webp') center center/cover;
+}
+.night header,.night footer,.night button,.night nav,.night footer div,.daily strong,.shift-label,.stages {
+  display:flex; align-items:center; justify-content:space-between;
+}
+.night header,.night footer { grid-column:1/-1; height:clamp(70px,11vh,112px); }
+.night header {align-self:start}
+.night button {gap:12px; padding:0; color:inherit}
+.night button:hover {color:var(--mint)}
+.night .unit,.shift-label,.daily small,.night footer div {
+  font:500 12px var(--mono);text-transform:uppercase;letter-spacing:.16em
+}
+.unit svg,.daily small,.shift-label {color:var(--mint)}
+.night nav {gap:20px; font:500 14px Inter}
+.night nav button {min-height:40px;min-width:26px;justify-content:center}
+.night nav button:last-child {border-left:1px solid #ffffff4d;padding-left:20px}
+.night-main {align-self:center; padding:24px 0; animation:obj-in .6s ease-out}
+.shift-label {justify-content:flex-start;gap:14px;letter-spacing:.34em}
+.shift-label:before {content:"";width:42px;height:2px;background:currentColor}
+.night h1 {font:600 clamp(76px,min(10.4vw,16vh),184px)/1.08 var(--display);letter-spacing:.055em;margin:0 0 6px -.035em}
+.night-main p {font:400 clamp(15px,1.2vw,21px)/1.45 Inter;color:#ccdae1}
+.night-actions {width:clamp(320px,26vw,460px);margin-top:clamp(24px,5vh,70px)}
+.night-actions button {width:100%;height:clamp(44px,6.4vh,74px);font:500 clamp(15px,1.12vw,20px) Inter;border-bottom:1px solid #b9ebff33;padding:0 6px;transition:all .2s}
+.night-actions button:hover {padding-left:16px;background:#77dfec12}
+.night-actions svg {color:#bcd2d8}
+.night-actions button:first-child {background:var(--mint);color:#021518;padding:0 22px;margin-bottom:10px;border-radius:4px;font:600 19px var(--display);text-transform:uppercase;letter-spacing:.11em;box-shadow:0 0 36px #37ffe322}
+.night-actions button:first-child:hover {background:#befdef}
+.night-actions button:first-child svg {color:inherit}
+.night .daily {display:grid;align-self:end;text-align:left;gap:8px;padding:18px 22px;border-left:2px solid var(--mint);background:#02121cc9;backdrop-filter:blur(14px);margin-bottom:4vh;min-width:310px}
+.daily small {font-size:10px}
+.daily strong {font:600 21px var(--display);gap:16px}
+.daily span,.night footer {font:400 13px Inter;color:#bbced4}
+.night footer {border-top:1px solid #ceeeff33;height:clamp(62px,9vh,94px)}
+.night footer div {gap:4px;font-size:11px;letter-spacing:.09em}
+.night footer i,.stages i {width:16px;height:5px;background:#58717b;transform:skew(-22deg)}
+.night footer i:last-child {margin-right:10px}
+.night footer .done,.stages .done {background:var(--clinical)}
+.stages {width:180px;gap:4px;margin:8px 0}
+.stages i {flex:1;height:3px}
+.stages .now {background:white}
+.obj-detail {animation:obj-in .3s both;opacity:1;color:#e1edf3}
+.obj {background:linear-gradient(110deg,#031019ec,#03101980);padding:14px 18px;border-left:2px solid var(--clinical);width:min(350px,36vw)}
+.obj small,.daily-note {color:var(--clinical);font:500 11px/1.6 var(--mono);letter-spacing:.06em}
+.daily-note {margin:14px 0}
+.game .primary-button {background:var(--clinical);color:#031217}
+.game .primary-button:hover {background:#bdfff3}
+.game .menu-scrim {background:linear-gradient(90deg,#010910fa,#03121bd9 53%,#04162570)}
+.game.workstation-open .menu-scrim {background:linear-gradient(90deg,#02101a40,#031019ee)}
+.game .workstation-panel {background:#05141d;border:1px solid #6ecdda55;padding:0;box-shadow:0 24px 90px #0009}
+.game .workstation-panel:before,.game .workstation-panel:after {display:none}
+.game .workstation-screen {background:#04131bf5;max-height:calc(100dvh - 128px)}
+.game .case-row.chosen {background:#14303a;color:#f4ffff;border-color:var(--clinical)}
+.game .case-row.chosen small,.game .case-row.chosen .case-index {color:var(--clinical)}
+.game .briefing-panel {background:#03101af5;padding:clamp(16px,3vw,40px);border:1px solid #70dcee33}
+.game.briefing-open .menu-bottom,.game.briefing-open .hud-top {display:none}
+.game.is-playing:not(.in-room) .pause-button {display:flex}
+@media(max-width:900px){
+  .night {grid-template-columns:1fr;grid-template-rows:auto 1fr auto auto}
+  .night::before {background-position:65% center;opacity:.75}
+  .night .daily {width:min(100%,365px);margin-bottom:22px;min-width:0}
+  .night-main {text-shadow:0 2px 10px #000}
+  .night-actions {max-width:100%;background:#02101977}
+  .obj {padding:8px;width:42vw}
+  .obj h1 {font-size:18px}
+  .stages,.hair {max-width:100%}
+  .par {display:none}
+}
+@media(max-width:600px){
+  .night::before {background:linear-gradient(0deg,#020c14 15%,#020c1499 57%,transparent 86%),url('/night.webp') 72% top/auto 70% no-repeat}
+  .night header {height:62px}
+  .night .unit span,.night footer span {display:none}
+  .night-main {padding:12vh 0 20px}
+  .night h1 {font-size:20vw}
+  .night-main p {font-size:14px;max-width:275px}
+  .night-actions {width:100%;margin-top:24px}
+  .night-actions button {height:48px}
+  .night .daily {padding:14px;width:100%}
+  .night footer {height:48px}
+  .obj {top:8px;left:8px;width:48vw}
+  .obj small {font-size:9px}
+  .obj-detail {font-size:11px}
+  .night nav {gap:10px}
+}
+@media(max-height:560px) and (min-width:601px) {
+  .night {grid-template-columns:1fr auto;grid-template-rows:auto 1fr auto}
+  .night-main {padding:6px 0}
+  .night h1 {font-size:60px}
+  .night-actions {margin-top:10px;width:280px}
+  .night-actions button {height:36px}
+  .night-main p {display:none}
+  .night .daily {width:265px}
+}
+.bone-guide line.done {stroke:#00a990;stroke-width:3}
+.belt .slot {opacity:.8;border-radius:4px}
+.belt .slot.active {border-top:2px solid var(--clinical);background:#041822f2}
+.belt .slot.active .glyph {stroke:var(--clinical)}
+.belt .slot.next {opacity:1;background:#094443ea}
+@media(max-width:1150px) {
+  .obj {width:min(290px,29vw);padding:9px 12px;left:12px;top:12px}
+  .obj h1 {font-size:20px}
+  .look-hint {top:auto;bottom:105px;width:max-content;max-width:90%;text-align:center}
+  .vitals-strip {right:12px;top:12px}
+  .game.is-playing:not(.in-room) .hud-top .utilities {top:44px;right:0}
+}
+@media(max-width:760px) {
+  .obj {width:46vw;left:6px;top:6px;padding:6px 8px}
+  .obj h1 {font-size:16px;margin:3px 0}
+  .obj-detail {line-height:1.25}
+  .vitals-strip .ecg-canvas {display:none}
+  .vitals-strip .readout {gap:6px;flex-wrap:wrap;max-width:48vw;justify-content:flex-end}
+  .vitals-strip .readout b {font-size:13px}
+  .vitals-strip .readout small {font-size:8px}
+  .game.is-playing:not(.in-room) .hud-top .utilities {top:64px;gap:4px}
+  .belt .slot {width:min(88px,23vw)}
+  .stages {margin:4px 0}
+}
